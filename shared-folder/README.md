@@ -15,7 +15,7 @@ Android 11 has no file system that can show a folder of the server, and the emul
 From the root of the repository (needs about 8 GB of disk):
 
 ```bash
-docker run --rm -v "$PWD/shared-folder:/shared-folder" ubuntu:24.04 bash /shared-folder/kernel/build.sh
+docker run --rm --platform linux/amd64 -v "$PWD/shared-folder:/shared-folder" ubuntu:24.04 bash /shared-folder/kernel/build.sh
 ```
 
 The script compares the result with `modules/SHA256SUMS`. `build.sh` names the exact Ubuntu image that was used.

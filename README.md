@@ -176,7 +176,7 @@ A folder of your server can be a folder of Android. Apps see it as **Shared** in
 3. Run `docker compose up -d`. Once Android has started, the log says:
 
     ```
-    Shared folder: ready, /shared is /sdcard/Shared in Android (files belong to uid 1000, gid 1000).
+    Shared folder: ready, /shared is /sdcard/Shared in Android (files belong to uid 1000).
     ```
 
 It works with and without `ROOT_SETUP`, and on an existing data volume. Without a mount on `/shared`, nothing is started.
@@ -192,7 +192,9 @@ It works with and without `ROOT_SETUP`, and on an existing data volume. Without 
 - File locks work between Android apps, not between Android and the server. Do not open the same database on both sides at once.
 - If `./shared` is itself a network share (NFS, SMB), changes made by other machines are not noticed. Files still open, but new photos reach the library at the next start.
 - A very large folder tree can hit the server's limit of watched folders; the log says so. Raise it with `sysctl fs.inotify.max_user_watches`.
-- It needs the kernel of the image's Android 11. If anything goes wrong, Android starts normally without the folder and the log says `Shared folder: NOT AVAILABLE` with the reason.
+- It needs the kernel of the image's Android 11. If the folder cannot be mounted, Android starts normally without it, and after a minute the log says `Shared folder: NOT AVAILABLE` with the reason.
+
+**Stop sharing.** Remove the volume line and run `docker compose up -d`. An empty, closed `Shared` folder stays in Android; remove it with `docker exec dockerify-android adb shell rmdir /data/media/0/Shared`.
 
 **Compared to an SD card.** An SD card for the emulator is a disk image: one big file with a fixed size, which the server cannot read while Android runs. The shared folder has no size of its own (it uses the free space of the server's disk), and you see, copy and back up its files directly. It is a folder of the internal storage, so apps that ask for an SD card do not list it as one.
 
@@ -203,12 +205,12 @@ It works with and without `ROOT_SETUP`, and on an existing data volume. Without 
 
     ```bash
     docker exec dockerify-android adb shell ls /storage
-    docker exec dockerify-android adb shell cp -r /storage/1A2B-3C4D/. /sdcard/Shared/
+    docker exec dockerify-android adb shell cp -rp /storage/1A2B-3C4D/. /sdcard/Shared/
     ```
 
 3. Check the files in `./shared`, point your apps (camera, downloads) to `Shared`, then remove the SD card option. Keep the old image file until you are sure.
 
-**How it works.** A small 9p file server (`diod`) runs in the container and listens only there. Android mounts it with two kernel modules that this project builds for the exact kernel of its Android 11; their source and build script are in [`shared-folder/kernel`](shared-folder/kernel).
+**How it works.** A small 9p file server (`diod`) runs in the container and listens only there. Android mounts it with two kernel modules that this project builds for the exact kernel of its Android 11; their source and build script are in [`shared-folder/kernel`](shared-folder/kernel). While a folder is shared, Android's media provider also gets a few extra SELinux rights; SELinux stays on.
 
 ## 🔄 **First Boot Process**
 
@@ -364,7 +366,7 @@ Please ensure your contributions adhere to the project's coding standards and in
 
 This project is licensed under the [MIT License](LICENSE).
 
-The two kernel modules in `shared-folder/modules` are built from the Linux kernel and are under the [GPL-2.0](shared-folder/kernel/LICENSE). Their complete source is the kernel commit named in [`build.sh`](shared-folder/kernel/build.sh) plus the patch next to it.
+The two kernel modules in `shared-folder/modules` are built from the Linux kernel and are under the [GPL-2.0](shared-folder/kernel/LICENSE). Their complete source is the kernel commit named in [`build.sh`](shared-folder/kernel/build.sh) plus the patch next to it. The image also contains `diod` (GPL-2.0, from Ubuntu) and Magisk's `magiskpolicy` (GPL-3.0, from [Magisk](https://github.com/topjohnwu/Magisk)).
 
 ## 📫 **Contact**
 

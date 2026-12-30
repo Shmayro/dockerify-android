@@ -11,6 +11,9 @@ SHARED=/shared
 FILES=/opt/shared-folder
 PORT=5640
 GUEST=/data/media/0/Shared
+# The server asks for no password: keep the apps (any uid but root) away from
+# it. Not "! --uid-owner 0", which also stops the kernel's own connection.
+GUARD="OUTPUT -d 10.0.2.2 -p tcp --dport $PORT -m owner --uid-owner 1-4294967294 -j REJECT"
 
 log() { echo "Shared folder: $*"; }
 in_android() { timeout "${LIMIT:-30}" adb shell "$@" 2>&1 </dev/null; }
@@ -25,8 +28,11 @@ OWNER_UID=$(stat -c %u "$SHARED")
 OWNER_GID=$(stat -c %g "$SHARED")
 
 server=
+server_started=-60
 start_server() {
   [ -n "$server" ] && kill -0 "$server" 2>/dev/null && return
+  [ $((SECONDS - server_started)) -ge 10 ] || return
+  server_started=$SECONDS
   # diod wants a user name, and the owner has none in the container.
   getent passwd "$OWNER_UID" >/dev/null ||
     echo "shared-$OWNER_UID:x:$OWNER_UID:$OWNER_GID::/:/usr/sbin/nologin" >> /etc/passwd
@@ -35,18 +41,29 @@ start_server() {
   server=$!
 }
 
-# booting, unmounted, broken (the server was restarted) or mounted
+# booting, unmounted, mounted, or broken: the server was restarted, the
+# connection hangs, or Android dropped our network rules. Nothing if adb is away.
 state() {
-  LIMIT=20 in_android "
+  local answer
+  answer=$(LIMIT=20 in_android "
     [ \"\$(getprop sys.boot_completed)\" = 1 ] || { echo booting; exit; }
     grep -q ' $GUEST 9p ' /proc/mounts || { echo unmounted; exit; }
-    [ \$(id -u) = 0 ] && [ ! -d $GUEST/. ] && { echo broken; exit; }
-    echo mounted" | tr -d '\r'
+    if [ \$(id -u) = 0 ]; then
+      iptables -C $GUARD 2>/dev/null || { echo broken; exit; }
+      ! ip link show radio0 >/dev/null 2>&1 || ip rule | grep -q '^$PORT:' || { echo broken; exit; }
+      echo checking
+      [ -d $GUEST/. ] || { echo broken; exit; }
+    fi
+    echo mounted" | tr -d '\r' | tail -1)
+  # Still "checking" after 20 seconds: the mount does not answer.
+  [ "$answer" = checking ] && answer=broken
+  echo "$answer"
 }
 
 # Prints the reason when it fails, and maybe a "note: ..." when it works.
 mount_in_android() {
-  timeout 30 adb root >/dev/null 2>&1
+  # Only if needed: it restarts adbd, which first-boot.sh may be using.
+  [ "$(in_android id -u | tr -d '\r')" = 0 ] || timeout 30 adb root >/dev/null 2>&1
   timeout 30 adb wait-for-device
   local tmp=/data/local/tmp/shared-folder
   in_android "mkdir -p $tmp" >/dev/null
@@ -60,10 +77,7 @@ mount_in_android() {
       [ -d /sys/module/\$m ] || insmod \$m.ko || fail \"this kernel (\$(uname -r)) refuses the module \$m\"
     done
 
-    # The server asks for no password: keep the apps (any uid but root) away from
-    # it. Not \"! --uid-owner 0\", which also stops the kernel's own connection.
-    guard='OUTPUT -d 10.0.2.2 -p tcp --dport $PORT -m owner --uid-owner 1-4294967294 -j REJECT'
-    iptables -C \$guard 2>/dev/null || iptables -I \$guard || fail 'cannot protect the server from the apps'
+    iptables -C $GUARD 2>/dev/null || iptables -I $GUARD || fail 'cannot protect the server from the apps'
 
     # Take the emulator's own network card rather than the Wi-Fi, which can be
     # switched off in Android and is not there yet right after the boot.
@@ -102,13 +116,17 @@ mount_in_android() {
 refresh_android() {
   printf '%s\n' "$@" | timeout 600 adb shell "
     changed=\$(cat)
+    [ -n \"\$changed\" ] || echo 2 > /proc/sys/vm/drop_caches
     printf '%s\n' \"\$changed\" | while IFS= read -r f; do
       [ \"\$(stat -c '%s %y' \"$GUEST/\$f\" 2>/dev/null)\" = \"\$(stat -c '%s %y' \"/mnt/user/0/emulated/0/Shared/\$f\" 2>/dev/null)\" ] ||
         { echo 2 > /proc/sys/vm/drop_caches; break; }
     done
     printf '%s\n' \"\$changed\" | while IFS= read -r f; do
       content call --uri content://media --method scan_file --arg \"/storage/emulated/0/Shared\${f:+/\$f}\" </dev/null
-    done" >/dev/null 2>&1
+    done
+    exit 0" >/dev/null 2>&1
+  # Fails only if adb does. After a timeout Android goes on with the scan by itself.
+  case $? in 0 | 124) return 0 ;; *) return 1 ;; esac
 }
 
 watcher=
@@ -127,8 +145,9 @@ wait_for_changes() {
     IFS= read -r -t "$wait" -u 3 line || break
     wait=1
     path=${line#*|}
-    # A new file is still being written, its close_write comes later.
-    case "${line%%|*}" in CREATE) continue ;; esac
+    # A new file is still being written, its close_write comes later. Not for a
+    # hard link, which is complete.
+    [ "${line%%|*}" = CREATE ] && [ "$(stat -c %h "$path" 2>/dev/null || echo 1)" = 1 ] && continue
     path=${path#"$SHARED"/}
     [ -n "$path" ] && changes[$path]=1
   done
@@ -140,6 +159,9 @@ wait_for_changes() {
   [ -n "$watcher" ] || sleep 3
 }
 
+# Left over if a previous run was killed.
+pkill -x diod
+pkill -x inotifywait
 trap 'kill $server $watcher 2>/dev/null' EXIT
 trap 'exit 143' TERM INT
 start_server
@@ -154,18 +176,15 @@ while true; do
   case "$(state)" in
     mounted)
       if [ ${#changes[@]} -gt 20 ]; then
-        changes=()
-        refresh_android ""
+        refresh_android "" && changes=()
       elif [ ${#changes[@]} -gt 0 ]; then
-        batch=("${!changes[@]}")
-        changes=()
-        refresh_android "${batch[@]}"
+        refresh_android "${!changes[@]}" && changes=()
       fi
       ;;
     unmounted | broken)
       [ $SECONDS -ge $retry_at ] || continue
       if output=$(mount_in_android | tr -d '\r'; exit "${PIPESTATUS[0]}"); then
-        log "ready, $SHARED is /sdcard/Shared in Android (files belong to uid $OWNER_UID, gid $OWNER_GID)."
+        log "ready, $SHARED is /sdcard/Shared in Android (files belong to uid $OWNER_UID)."
         grep '^note: ' <<< "$output" | while read -r line; do log "$line"; done
         failing_since=
         logged=

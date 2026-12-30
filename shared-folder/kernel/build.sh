@@ -2,7 +2,7 @@
 # Builds 9p.ko and 9pnet.ko for the kernel of the image's Android 11 (x86_64).
 # Run from the root of the repository; about 15 minutes, 8 GB of disk:
 #
-#   docker run --rm -v "$PWD/shared-folder:/shared-folder" \
+#   docker run --rm --platform linux/amd64 -v "$PWD/shared-folder:/shared-folder" \
 #     ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 \
 #     bash /shared-folder/kernel/build.sh
 #
@@ -52,13 +52,15 @@ kmake modules_prepare
 kmake M=net/9p modules
 kmake M=fs/9p KBUILD_EXTRA_SYMBOLS=/k/src/net/9p/Module.symvers modules
 
-mkdir -p "$OUT"
-llvm-strip --strip-debug net/9p/9pnet.ko -o "$OUT/9pnet.ko"
-llvm-strip --strip-debug fs/9p/9p.ko -o "$OUT/9p.ko"
-modinfo -F vermagic "$OUT/9p.ko"
-cd "$OUT"
-if [ -f SHA256SUMS ]; then
-  sha256sum -c SHA256SUMS || echo "Different from the committed modules. If you changed the patch, update SHA256SUMS."
-else
-  sha256sum 9p.ko 9pnet.ko | tee SHA256SUMS
+mkdir -p "$OUT" /k/out
+llvm-strip --strip-debug net/9p/9pnet.ko -o /k/out/9pnet.ko
+llvm-strip --strip-debug fs/9p/9p.ko -o /k/out/9p.ko
+modinfo -F vermagic /k/out/9p.ko
+cd /k/out
+if [ -f "$OUT/SHA256SUMS" ] && ! sha256sum -c "$OUT/SHA256SUMS"; then
+  echo "Different from the committed modules, which are left as they are."
+  echo "If you changed the patch or the kernel, delete modules/SHA256SUMS and build again."
+  exit 1
 fi
+sha256sum 9p.ko 9pnet.ko > SHA256SUMS
+cp 9p.ko 9pnet.ko SHA256SUMS "$OUT/"

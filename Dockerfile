@@ -14,8 +14,6 @@ RUN apt-get update && \
         qemu-kvm \
         iproute2 \
         socat \
-        diod \
-        inotify-tools \
         tzdata && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
@@ -91,6 +89,10 @@ RUN chmod +x /root/start-emulator.sh
 
 # Shared folder (/shared -> /sdcard/Shared): the 9p modules for Android's kernel,
 # with their source changes next to them, and Magisk's SELinux tool.
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends diod inotify-tools && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
 COPY shared-folder /opt/shared-folder
 COPY shared-folder.sh /root/shared-folder.sh
 RUN chmod +x /root/shared-folder.sh && \
