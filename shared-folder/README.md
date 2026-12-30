@@ -4,7 +4,7 @@ How to use it is in the [main README](../README.md#-shared-folder).
 
 ## Good to know
 
-- Everything is done on the server as the owner of the folder, so the folder can stay private (`chmod 700`). If Docker created it, it belongs to root.
+- Everything is done on the server as the owner of the folder, so the folder can stay private (`chmod 700`). If the folder does not exist, Docker creates it as root: create it yourself first.
 - For a read-only folder, use `./shared:/shared:ro`.
 - Large files run at about 40 MB/s. Thousands of small files are slower than on the internal storage.
 - Apps cannot be installed in it, and `chmod`, `chown` and symlinks do not work from Android.

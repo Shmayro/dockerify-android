@@ -12,6 +12,3 @@ Thumbs.db
 
 # Docker compose data
 data*/
-
-# Shared folder of docker-compose.yml
-/shared/

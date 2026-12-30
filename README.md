@@ -156,18 +156,13 @@ scrcpy -s localhost:5555
 
 ## 📁 **Shared Folder**
 
-Use a folder of your server inside Android, as `/sdcard/Shared`:
+Everything in the `shared` folder, next to `docker-compose.yml`, is in Android as `/sdcard/Shared`. It works both ways, and new photos and videos show up in the gallery.
 
-1. Create the folder: `mkdir shared`
-2. Uncomment this line in `docker-compose.yml`:
+To use another folder of your server, change the left side of this line in `docker-compose.yml`. To turn it off, remove the line.
 
-    ```yaml
-    - ./shared:/shared
-    ```
-
-3. Run `docker compose up -d`
-
-It works both ways, and new photos and videos show up in the gallery. The files belong to the owner of the folder on your server.
+```yaml
+- ./shared:/shared
+```
 
 > **Note:** Limits, moving from an SD card and how it works are in [shared-folder/README.md](shared-folder/README.md).
 
