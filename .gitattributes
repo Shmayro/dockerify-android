@@ -1,1 +1,4 @@
 * text=auto eol=lf
+*.ko binary
+*.gz binary
+*.patch -text

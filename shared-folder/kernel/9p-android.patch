@@ -1,0 +1,151 @@
+9p: make a TCP mount usable as an Android 11 shared folder
+
+Applies to kernel/common ae78026f427c6692765ce1c2996d0a9cb6e486ef
+(5.4.86-android11-2). SPDX-License-Identifier: GPL-2.0-only
+
+With "dfltuid=" on a 9p2000.L mount:
+- every file shows dfltuid/dfltgid as its owner and is open to them, so that
+  Android's media provider can use files that belong to anybody on the server;
+- chown and chmod do nothing, new files get the usual 644 (755 for a folder);
+- locks stay inside Android. The server refuses the lock query that Android
+  makes at each open, and Android then falls back to direct I/O: no shared
+  mmap, and reads that end past the caller's buffer fail with EFAULT.
+
+9pnet also has to import the namespace of the file system symbols it uses.
+
+diff -ruN a/fs/9p/v9fs.h b/fs/9p/v9fs.h
+--- a/fs/9p/v9fs.h
++++ b/fs/9p/v9fs.h
+@@ -175,6 +175,31 @@
+ 	return v9ses->flags & V9FS_PROTO_2000L;
+ }
+ 
++/*
++ * "dfltuid=" on a 9p2000.L mount: every file belongs to dfltuid/dfltgid and is
++ * open to them, whatever the server says, and locks stay on this client.
++ */
++static inline bool v9fs_fixed_owner(struct inode *inode)
++{
++	struct v9fs_session_info *v9ses = v9fs_inode2v9ses(inode);
++
++	return v9fs_proto_dotl(v9ses) && !uid_eq(v9ses->dfltuid, V9FS_DEFUID);
++}
++
++/* The mode shown to this client: the owner and the group can always write. */
++static inline umode_t v9fs_fixed_mode(umode_t mode)
++{
++	if (S_ISDIR(mode))
++		return mode | 0775;
++	return S_ISREG(mode) ? mode | 0664 : mode;
++}
++
++/* The mode of a new file on the server: the usual one, not Android's 0600. */
++static inline umode_t v9fs_fixed_create_mode(umode_t mode)
++{
++	return (mode & S_IFMT) | (S_ISDIR(mode) ? 0755 : 0644);
++}
++
+ /**
+  * v9fs_get_inode_from_fid - Helper routine to populate an inode by
+  * issuing a attribute request
+diff -ruN a/fs/9p/vfs_file.c b/fs/9p/vfs_file.c
+--- a/fs/9p/vfs_file.c
++++ b/fs/9p/vfs_file.c
+@@ -311,6 +311,18 @@
+ 	p9_debug(P9_DEBUG_VFS, "filp: %p cmd:%d lock: %p name: %pD\n",
+ 		 filp, cmd, fl, filp);
+ 
++	/*
++	 * Android reads a failed F_OFD_GETLK as "locked" and then opens the
++	 * file with direct I/O, without mmap. diod answers EINVAL to it.
++	 */
++	if (v9fs_fixed_owner(inode)) {
++		if (IS_GETLK(cmd)) {
++			posix_test_lock(filp, fl);
++			return 0;
++		}
++		return locks_lock_file_wait(filp, fl);
++	}
++
+ 	/* No mandatory locks */
+ 	if (__mandatory_lock(inode) && fl->fl_type != F_UNLCK)
+ 		goto out_err;
+@@ -353,6 +365,9 @@
+ 
+ 	if (!(fl->fl_flags & FL_FLOCK))
+ 		goto out_err;
++
++	if (v9fs_fixed_owner(inode))
++		return locks_lock_file_wait(filp, fl);
+ 
+ 	if ((IS_SETLK(cmd) || IS_SETLKW(cmd)) && fl->fl_type != F_UNLCK) {
+ 		filemap_write_and_wait(inode->i_mapping);
+diff -ruN a/fs/9p/vfs_inode_dotl.c b/fs/9p/vfs_inode_dotl.c
+--- a/fs/9p/vfs_inode_dotl.c
++++ b/fs/9p/vfs_inode_dotl.c
+@@ -285,6 +285,8 @@
+ 			 err);
+ 		goto error;
+ 	}
++	if (v9fs_fixed_owner(dir))
++		mode = v9fs_fixed_create_mode(omode);
+ 	err = p9_client_create_dotl(ofid, name, v9fs_open_to_dotl_flags(flags),
+ 				    mode, gid, &qid);
+ 	if (err < 0) {
+@@ -403,6 +405,8 @@
+ 			 err);
+ 		goto error;
+ 	}
++	if (v9fs_fixed_owner(dir))
++		mode = v9fs_fixed_create_mode(omode);
+ 	name = dentry->d_name.name;
+ 	err = p9_client_mkdir_dotl(dfid, name, mode, gid, &qid);
+ 	if (err < 0)
+@@ -546,6 +550,9 @@
+ 
+ 	p9_debug(P9_DEBUG_VFS, "\n");
+ 
++	if (v9fs_fixed_owner(inode))
++		iattr->ia_valid &= ~(ATTR_UID | ATTR_GID | ATTR_MODE);
++
+ 	retval = setattr_prepare(dentry, iattr);
+ 	if (retval)
+ 		return retval;
+@@ -602,6 +609,7 @@
+ {
+ 	umode_t mode;
+ 	struct v9fs_inode *v9inode = V9FS_I(inode);
++	struct v9fs_session_info *v9ses = v9fs_inode2v9ses(inode);
+ 
+ 	if ((stat->st_result_mask & P9_STATS_BASIC) == P9_STATS_BASIC) {
+ 		inode->i_atime.tv_sec = stat->st_atime_sec;
+@@ -658,6 +666,12 @@
+ 	if (stat->st_result_mask & P9_STATS_GEN)
+ 		inode->i_generation = stat->st_gen;
+ 
++	if (v9fs_fixed_owner(inode)) {
++		inode->i_uid = v9ses->dfltuid;
++		inode->i_gid = v9ses->dfltgid;
++		inode->i_mode = v9fs_fixed_mode(inode->i_mode);
++	}
++
+ 	/* Currently we don't support P9_STATS_BTIME and P9_STATS_DATA_VERSION
+ 	 * because the inode structure does not have fields for them.
+ 	 */
+@@ -834,6 +848,8 @@
+ 			 err);
+ 		goto error;
+ 	}
++	if (v9fs_fixed_owner(dir))
++		mode = v9fs_fixed_create_mode(omode);
+ 	name = dentry->d_name.name;
+ 
+ 	err = p9_client_mknod_dotl(dfid, name, mode, rdev, gid, &qid);
+diff -ruN a/net/9p/mod.c b/net/9p/mod.c
+--- a/net/9p/mod.c
++++ b/net/9p/mod.c
+@@ -189,3 +189,4 @@
+ MODULE_AUTHOR("Eric Van Hensbergen <ericvh@gmail.com>");
+ MODULE_AUTHOR("Ron Minnich <rminnich@lanl.gov>");
+ MODULE_LICENSE("GPL");
++MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);

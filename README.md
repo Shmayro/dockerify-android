@@ -1,6 +1,9 @@
 # Dockerify Android
 
-<img align="right" src="/doc/dockerify-android-web-preview.png" />
+<picture>
+  <source media="(max-width: 1100px)" srcset="/doc/dockerify-android-web-preview-mobile.png">
+  <img align="right" src="/doc/dockerify-android-web-preview.png" />
+</picture>
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Docker Pulls](https://img.shields.io/docker/pulls/shmayro/dockerify-android)](https://hub.docker.com/r/shmayro/dockerify-android)
@@ -8,9 +11,9 @@
 [![GitHub Issues](https://img.shields.io/github/issues/shmayro/dockerify-android)](https://github.com/shmayro/dockerify-android/issues)
 [![GitHub Stars](https://img.shields.io/github/stars/shmayro/dockerify-android?style=social)](https://github.com/shmayro/dockerify-android/stargazers)
 
-**Dockerify Android** is a Dockerized Android emulator supporting multiple CPU architectures (**x86** and **ARM/ARM64 apps** via ndk_translation) with native performance and seamless ADB & Web access. It allows developers to run Android virtual devices (AVDs) efficiently within Docker containers, facilitating scalable testing and development environments.
+**Dockerify Android** is a Dockerized Android emulator supporting multiple CPU architectures (**x86** and **ARM/ARM64 apps** via ndk_translation) with native performance, seamless ADB & Web access, and a **shared folder** between your server and Android. It allows developers to run Android virtual devices (AVDs) efficiently within Docker containers, facilitating scalable testing and development environments.
 
-### 🔥 **Key Feature: Web Interface Access** 🌐
+### 🆕 **Key Feature: [Shared Folder Access](#-shared-folder)** 📁<br>🔥 **Key Feature: [Web Interface Access](#-use-the-web-interface-to-access-the-emulator)** 🌐
 
 Access and control the Android emulator directly in your web browser with the integrated [scrcpy-web](https://github.com/Shmayro/ws-scrcpy-docker) interface! No additional software needed - just open your browser and start using Android.
 
@@ -30,16 +33,17 @@ Access and control the Android emulator directly in your web browser with the in
 ## 📜 **Table of Contents**
 
 - [Features](#-features)
-- [Prerequisites](#-prerequisites)
+- [Prerequisites](#%EF%B8%8F-prerequisites)
 - [Installation](#-installation)
 - [Usage](#-usage)
-  - [Using Web Interface](#use-the-web-interface-to-access-the-emulator)
+  - [Using Web Interface](#-use-the-web-interface-to-access-the-emulator)
   - [Using ADB](#connect-via-adb)
   - [Using Desktop scrcpy](#use-scrcpy-to-mirror-the-emulator-screen)
-  - [Customizing Device Screen](#customizing-device-screen)
+- [Environment Variables](#%EF%B8%8F-environment-variables)
+- [Shared Folder](#-shared-folder)
 - [First Boot Process](#-first-boot-process)
 - [Container Logs](#-container-logs)
-- [Versioning and Releases](#-versioning-and-releases)
+- [Versioning and Releases](#%EF%B8%8F-versioning-and-releases)
 - [Roadmap](#-roadmap)
 - [Troubleshooting](#-troubleshooting)
 - [Contributing](#-contributing)
@@ -48,6 +52,7 @@ Access and control the Android emulator directly in your web browser with the in
 
 ## 🔧 **Features**
 
+- **🆕 NEW: [Shared Folder](#-shared-folder):** Use a folder of your server inside Android, as `/sdcard/Shared`. On by default.
 - **🌐 Web Interface:** Access the emulator directly from your browser with the integrated [scrcpy-web](https://github.com/Shmayro/ws-scrcpy-docker) interface.
 - **🔄 ARM Translation Support:** Run ARM/ARM64 native applications on x86_64 emulator using ndk_translation layer. This allows installation of modern Android apps that ship only with ARM native libraries (arm64-v8a, armeabi-v7a).
 - **Root and Magisk Preinstalled:** Comes with root access and Magisk preinstalled for advanced modifications.
@@ -151,6 +156,18 @@ scrcpy -s localhost:5555
 | `GAPPS_SETUP` | Set to `1` to install PICO GAPPS. Can be turned on after the first start but cannot be undone without recreating the data volume. | `0` |
 | `ARM_TRANSLATION` | Set to `1` to enable ARM translation (ndk_translation) for running ARM/ARM64 apps on x86_64. Can be turned on after the first start but cannot be undone without recreating the data volume. | `0` |
 
+
+## 📁 **Shared Folder**
+
+Everything in the `shared` folder, next to `docker-compose.yml`, is in Android as `/sdcard/Shared`. It works both ways, and new photos and videos show up in the gallery.
+
+To use another folder of your server, change the left side of this line in `docker-compose.yml`. To turn it off, remove the line.
+
+```yaml
+- ./shared:/shared
+```
+
+> **Note:** Limits, moving from an SD card and how it works are in [shared-folder/README.md](shared-folder/README.md).
 
 ## 🔄 **First Boot Process**
 
@@ -256,6 +273,9 @@ Builds from the `main` branch are published as development images using `edge` a
     Should show: `x86_64,x86,arm64-v8a,armeabi-v7a,armeabi`
   - If you enabled `ARM_TRANSLATION` after the first boot, restart the container to run the install step
 
+- **Shared Folder Missing:**
+  - Look for the reason: `docker logs dockerify-android 2>&1 | grep "Shared folder"`
+
 - **Emulator Not Starting:**
   - **Check Container Logs:**
 
@@ -301,6 +321,8 @@ Please ensure your contributions adhere to the project's coding standards and in
 ## 📄 **License**
 
 This project is licensed under the [MIT License](LICENSE).
+
+The kernel modules in `shared-folder` are under the [GPL-2.0](shared-folder/kernel/LICENSE).
 
 ## 📫 **Contact**
 
