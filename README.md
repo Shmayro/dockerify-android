@@ -156,61 +156,20 @@ scrcpy -s localhost:5555
 
 ## 📁 **Shared Folder**
 
-A folder of your server can be a folder of Android. Apps see it as **Shared** in the internal storage (`/sdcard/Shared`), next to Download and DCIM.
+Use a folder of your server inside Android, as `/sdcard/Shared`:
 
-1. Create the folder, so that it belongs to you and not to root:
-
-    ```bash
-    mkdir shared
-    ```
-
-2. Add it to the volumes of `dockerify-android` in `docker-compose.yml`. The left side can be any folder of the server, the right side is always `/shared`:
+1. Create the folder: `mkdir shared`
+2. Uncomment this line in `docker-compose.yml`:
 
     ```yaml
-    volumes:
-      - ./data:/data
-      - ./extras:/extras
-      - ./shared:/shared
+    - ./shared:/shared
     ```
 
-3. Run `docker compose up -d`. Once Android has started, the log says:
+3. Run `docker compose up -d`
 
-    ```
-    Shared folder: ready, /shared is /sdcard/Shared in Android (files belong to uid 1000).
-    ```
+It works both ways, and new photos and videos show up in the gallery. The files belong to the owner of the folder on your server.
 
-It works with and without `ROOT_SETUP`, and on an existing data volume. Without a mount on `/shared`, nothing is started.
-
-**Who owns the files.** Everything Android does in the folder is done as the owner of the folder on the server. New files belong to that user, with the usual modes (`644`, and `755` for folders). The folder can stay private (`chmod 700`). Files that the owner cannot read, Android cannot read either. In Android, any app with the storage permission can use the folder, as with the rest of `/sdcard`.
-
-**What to expect:**
-
-- Files saved by Android are on the server right away. Changes made on the server show in Android after a few seconds, and photos, videos and music are added to the media library (Gallery) by themselves.
-- For a read-only folder, use `./shared:/shared:ro`.
-- Speed is about 40 MB/s with large files, and folders with thousands of small files are slower than the internal storage. Good for photos, videos, documents and backups. Apps themselves cannot be installed in it.
-- `chmod` and `chown` do nothing from Android, and links (symlinks) of the server may not open.
-- File locks work between Android apps, not between Android and the server. Do not open the same database on both sides at once.
-- If `./shared` is itself a network share (NFS, SMB), changes made by other machines are not noticed. Files still open, but new photos reach the library at the next start.
-- A very large folder tree can hit the server's limit of watched folders; the log says so. Raise it with `sysctl fs.inotify.max_user_watches`.
-- It needs the kernel of the image's Android 11. If the folder cannot be mounted, Android starts normally without it, and after a minute the log says `Shared folder: NOT AVAILABLE` with the reason.
-
-**Stop sharing.** Remove the volume line and run `docker compose up -d`. An empty, closed `Shared` folder stays in Android; remove it with `docker exec dockerify-android adb shell rmdir /data/media/0/Shared`.
-
-**Compared to an SD card.** An SD card for the emulator is a disk image: one big file with a fixed size, which the server cannot read while Android runs. The shared folder has no size of its own (it uses the free space of the server's disk), and you see, copy and back up its files directly. It is a folder of the internal storage, so apps that ask for an SD card do not list it as one.
-
-**Leaving an SD card setup.** If you run a build with an SD card, with both the card and `/shared` present:
-
-1. Start the container with the card still configured and `./shared:/shared` added.
-2. Find the name of the card, something like `1A2B-3C4D`, and copy its files:
-
-    ```bash
-    docker exec dockerify-android adb shell ls /storage
-    docker exec dockerify-android adb shell cp -rp /storage/1A2B-3C4D/. /sdcard/Shared/
-    ```
-
-3. Check the files in `./shared`, point your apps (camera, downloads) to `Shared`, then remove the SD card option. Keep the old image file until you are sure.
-
-**How it works.** A small 9p file server (`diod`) runs in the container and listens only there. Android mounts it with two kernel modules that this project builds for the exact kernel of its Android 11; their source and build script are in [`shared-folder/kernel`](shared-folder/kernel). While a folder is shared, Android's media provider also gets a few extra SELinux rights; SELinux stays on.
+> **Note:** Limits, moving from an SD card and how it works are in [shared-folder/README.md](shared-folder/README.md).
 
 ## 🔄 **First Boot Process**
 
@@ -316,9 +275,8 @@ Builds from the `main` branch are published as development images using `edge` a
     Should show: `x86_64,x86,arm64-v8a,armeabi-v7a,armeabi`
   - If you enabled `ARM_TRANSLATION` after the first boot, restart the container to run the install step
 
-- **Shared Folder Missing or Empty:**
+- **Shared Folder Missing:**
   - Look for the reason: `docker logs dockerify-android 2>&1 | grep "Shared folder"`
-  - `off, nothing is mounted on /shared` means that the volume is missing in `docker-compose.yml`
 
 - **Emulator Not Starting:**
   - **Check Container Logs:**
@@ -366,7 +324,7 @@ Please ensure your contributions adhere to the project's coding standards and in
 
 This project is licensed under the [MIT License](LICENSE).
 
-The two kernel modules in `shared-folder/modules` are built from the Linux kernel and are under the [GPL-2.0](shared-folder/kernel/LICENSE). Their complete source is the kernel commit named in [`build.sh`](shared-folder/kernel/build.sh) plus the patch next to it. The image also contains `diod` (GPL-2.0, from Ubuntu) and Magisk's `magiskpolicy` (GPL-3.0, from [Magisk](https://github.com/topjohnwu/Magisk)).
+The kernel modules in `shared-folder` are under the [GPL-2.0](shared-folder/kernel/LICENSE).
 
 ## 📫 **Contact**
 
