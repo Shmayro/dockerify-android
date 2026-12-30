@@ -49,6 +49,7 @@ Access and control the Android emulator directly in your web browser with the in
 
 ## 🔧 **Features**
 
+- **🆕 NEW: [Shared Folder](#-shared-folder):** Use a folder of your server inside Android, as `/sdcard/Shared`. On by default.
 - **🌐 Web Interface:** Access the emulator directly from your browser with the integrated [scrcpy-web](https://github.com/Shmayro/ws-scrcpy-docker) interface.
 - **🔄 ARM Translation Support:** Run ARM/ARM64 native applications on x86_64 emulator using ndk_translation layer. This allows installation of modern Android apps that ship only with ARM native libraries (arm64-v8a, armeabi-v7a).
 - **Root and Magisk Preinstalled:** Comes with root access and Magisk preinstalled for advanced modifications.
@@ -57,7 +58,6 @@ Access and control the Android emulator directly in your web browser with the in
 - **scrcpy Support:** Mirror the emulator screen using scrcpy for a seamless user experience.
 - **Optimized Performance:** Utilizes native CPU capabilities for efficient emulation.
 - **Multi-Architecture Support:** Runs natively on both **x86** and **arm64** CPU architectures.
-- **📁 Shared Folder:** Use a folder of your server inside Android, as `/sdcard/Shared`.
 - **Docker Integration:** Easily deploy the Android emulator within a Docker container.
 - **Easy Setup:** Simple Docker commands to build and run the emulator.
 - **Supervisor Management:** Manages emulator processes with Supervisor for reliability.
