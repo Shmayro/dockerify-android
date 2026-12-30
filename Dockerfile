@@ -14,6 +14,8 @@ RUN apt-get update && \
         qemu-kvm \
         iproute2 \
         socat \
+        diod \
+        inotify-tools \
         tzdata && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
@@ -86,6 +88,17 @@ RUN chmod +x /root/first-boot.sh
 # Copy the start-emulator script
 COPY start-emulator.sh /root/start-emulator.sh
 RUN chmod +x /root/start-emulator.sh
+
+# Shared folder (/shared -> /sdcard/Shared): the 9p modules for Android's kernel,
+# with their source changes next to them, and Magisk's SELinux tool.
+COPY shared-folder /opt/shared-folder
+COPY shared-folder.sh /root/shared-folder.sh
+RUN chmod +x /root/shared-folder.sh && \
+    (cd /opt/shared-folder/modules && sha256sum -c SHA256SUMS) && \
+    tar -xzOf /opt/rootavd.tar.gz --wildcards '*/Magisk.zip' > /tmp/magisk.zip && \
+    unzip -p /tmp/magisk.zip lib/x86_64/libmagiskpolicy.so > /opt/shared-folder/magiskpolicy && \
+    test -s /opt/shared-folder/magiskpolicy && \
+    rm /tmp/magisk.zip
 
 # Expose necessary ports
 EXPOSE 5554 5555

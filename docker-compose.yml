@@ -10,6 +10,9 @@ services:
     volumes:
       - ./data:/data
       - ./extras:/extras
+      # Optional: a folder of the server, as /sdcard/Shared in Android.
+      # Create it first (mkdir shared) so that it belongs to you.
+      #- ./shared:/shared
     environment:
       DNS: one.one.one.one
       # RAM_SIZE: 4096
